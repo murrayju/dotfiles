@@ -109,3 +109,143 @@ function bwpi() {
 		--setenv npm_config_cache "$npmCacheDir" \
 		"$piBin" "$@";
 }
+
+# Run the Antigravity CLI (`agy`) inside a bubblewrap (bwrap) jail, shaped like
+# `bwpi` above: the working directory plus agy's own state are writable, the
+# rest of the filesystem is mounted read-only and /tmp is a private tmpfs.
+# Network is shared by default because every agy turn calls a model provider.
+#
+# Usage: bwagy [--ro|--rw] [--work <dir>] [--rw-path <dir>] [--no-net] [--] [<agy args>...]
+#   --ro           mount the working directory read-only (default: writable)
+#   --rw           mount the working directory read-write (default)
+#   --work <dir>   use <dir> as the working directory (default: $PWD)
+#   --rw-path <d>  additionally mount <dir> read-write
+#   --no-net       run without network access
+#
+# Every call also gets --dangerously-skip-permissions, which is a tradeoff, not
+# a freebie: agy's per-tool approval prompts are off, so the jail is the only
+# thing left between the agent and the machine. That is defensible because the
+# workspace and agy's state directories are the only writable places, but keep
+# two things in mind. The jail bounds *writes* only: the sandbox still reads the
+# whole host and, with the default network, can send what it reads anywhere.
+# And agy's state (~/.gemini) stays writable -- and therefore trustworthy to
+# later unsandboxed runs -- so do not point it at content you would not run.
+# Passing the flag yourself is fine; agy accepts it twice.
+#
+# agy keeps its OAuth token, conversations, logs, brain, and update staging in
+# ~/.gemini (antigravity-cli/ plus config/), with ~/.config/antigravity for the
+# user-scope credential and ~/.cache/antigravity for staging, so those are
+# mounted writable the way ~/.pi is for bwpi. The agy binary lives in
+# ~/.local/bin and stays read-only on purpose: a sandboxed turn must not be
+# able to rewrite a binary that later runs unsandboxed, so `agy update` has to
+# happen outside the jail (its staging dir being writable is not enough).
+#
+# npm_config_cache points at a sandbox-owned cache under the writable ~/.gemini
+# for the same reason as in bwpi: an `npx`-based MCP server added with
+# `agy mcp add` would otherwise die with EROFS creating ~/.npm/_cacache/tmp.
+#   BWAGY_NPM_CACHE  npm cache directory handed to the sandbox; as with
+#                    BWPI_NPM_CACHE, an override outside ~/.gemini (e.g.
+#                    "$HOME/.npm") also needs a matching --rw-path
+#
+# See bwpi above for why --new-session is conditional on
+# /proc/sys/dev/tty/legacy_tiocsti, and for why this is not `exec`.
+#   BWAGY_NEW_SESSION=1  force --new-session on (pre-6.2 kernels)
+#   BWAGY_NEW_SESSION=0  force it off (resize works, TIOCSTI unprotected)
+function bwagy() {
+	if ! command -v bwrap > /dev/null 2>&1; then
+		echo "bwagy: bwrap not found in PATH" >&2;
+		return 1;
+	fi;
+
+	local agyBin;
+	agyBin="$(command -v agy || echo "$HOME/.local/bin/agy")";
+	if [ ! -x "$agyBin" ]; then
+		echo "bwagy: agy not found in PATH" >&2;
+		return 1;
+	fi;
+
+	local npmCacheDir="${BWAGY_NPM_CACHE:-$HOME/.gemini/cache/npm}";
+	mkdir -p "$npmCacheDir";
+
+	local workspace="$PWD";
+	local workMode="--bind";
+	local netArgs=();
+	local extraArgs=();
+	local sessionArgs=();
+	case "${BWAGY_NEW_SESSION:-auto}" in
+		0) ;;
+		1) sessionArgs=(--new-session);;
+		*)
+			if [ "$(cat /proc/sys/dev/tty/legacy_tiocsti 2> /dev/null)" != "0" ]; then
+				sessionArgs=(--new-session);
+			fi;;
+	esac;
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--ro) workMode="--ro-bind"; shift;;
+			--rw) workMode="--bind"; shift;;
+			--work)
+				if [ -z "${2:-}" ]; then
+					echo "bwagy: --work needs a directory" >&2;
+					return 2;
+				fi;
+				workspace="$2"; shift 2;;
+			--work=*)
+				workspace="${1#--work=}";
+				if [ -z "$workspace" ]; then
+					echo "bwagy: --work needs a directory" >&2;
+					return 2;
+				fi;
+				shift;;
+			--rw-path)
+				local rwPath="${2:-}";
+				if [ -z "$rwPath" ] || [ ! -d "$rwPath" ]; then
+					echo "bwagy: --rw-path needs an existing directory: '$rwPath'" >&2;
+					return 2;
+				fi;
+				# bwrap resolves mount points against the new root, so a
+				# relative path would be created inside the jail (and fail).
+				rwPath="$(cd "$rwPath" && pwd)";
+				extraArgs+=(--bind "$rwPath" "$rwPath"); shift 2;;
+			--no-net) netArgs=(--unshare-net); shift;;
+			--) shift; break;;
+			*) break;;
+		esac;
+	done;
+
+	if [ ! -d "$workspace" ]; then
+		echo "bwagy: workspace is not a directory: '$workspace'" >&2;
+		return 2;
+	fi;
+	# Same reason as for --rw-path: bwrap needs an absolute mount point.
+	workspace="$(cd "$workspace" && pwd)";
+	# A workspace of exactly /tmp binds host /tmp over the private tmpfs, so
+	# keep the working directory below /tmp rather than at it.
+
+	# agy aborts at startup when its state directories are missing, and it
+	# cannot create them itself under the read-only root, so make sure they
+	# exist on the host before binding them in.
+	local stateDirs=();
+	local stateDir;
+	for stateDir in "$HOME/.gemini" "$HOME/.config/antigravity" "$HOME/.cache/antigravity"; do
+		mkdir -p "$stateDir";
+		stateDirs+=(--bind "$stateDir" "$stateDir");
+	done;
+
+	# Not `exec`: running bwrap as a child lets the shell reclaim the terminal
+	# and print a fresh prompt afterwards.
+	bwrap \
+		--ro-bind / / \
+		--tmpfs /tmp \
+		--dev /dev --proc /proc \
+		"${stateDirs[@]}" \
+		"$workMode" "$workspace" "$workspace" \
+		"${extraArgs[@]}" \
+		--unshare-pid --unshare-ipc --unshare-uts \
+		"${netArgs[@]}" \
+		"${sessionArgs[@]}" --die-with-parent \
+		--chdir "$workspace" \
+		--setenv HOME "$HOME" \
+		--setenv npm_config_cache "$npmCacheDir" \
+		"$agyBin" --dangerously-skip-permissions "$@";
+}
