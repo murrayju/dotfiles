@@ -50,9 +50,6 @@ if OS.mac?
   # fonts
   cask 'font-fira-code-nerd-font'
   cask 'font-hack-nerd-font'
-
-  # applications
-  cask 'visual-studio-code' unless system 'which code'
 end
 
 if OS.linux?
