@@ -12,6 +12,7 @@ import installConcentrate from './concentrate.ts';
 import configureConcentrateKey from './concentrate-key.ts';
 import configureConcentratePi from './concentrate-configure.ts';
 import installPiSettings from './pi-settings.ts';
+import installPiExtensions from './pi-extensions.ts';
 import installConcentratePrune from './concentrate-prune.ts';
 import configurePiMythos from './pi-mythos.ts';
 
@@ -320,6 +321,9 @@ export default async function main() {
 
   console.log('\n🧠 Adding the Anthropic Mythos model...');
   await configurePiMythos();
+
+  console.log('\n📦 Installing pi extensions...');
+  await installPiExtensions();
 
   console.log('\n✅ Bootstrap completed!');
   console.log('\nNext steps:');

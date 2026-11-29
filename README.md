@@ -37,6 +37,7 @@ The new bootstrap system will:
 - Install the [Concentrate CLI](https://github.com/concentrateai-hq/cli) (`cn`) if it is not already installed
 - Ask for the Concentrate AI API key when `cn` has none saved (answer `n` to skip)
 - Apply the tracked [pi](https://pi.dev/) preferences (default model, thinking level, enabled models, hardware cursor, and packages)
+- Install the pi packages `pi/settings.json` declares, such as [pi-advisor-flow](https://www.npmjs.com/package/pi-advisor-flow) and [pi-antigravity-acp-provider](https://www.npmjs.com/package/pi-antigravity-acp-provider) (`./bs pi-extensions`)
 - Install the Pi catalog pruner and refresh the Concentrate model list
 - Add the `claude-mythos-5-2` model through its own Anthropic provider, with the key from `$MYTHOS_API_KEY`
 - Set up the modern Neovim configuration
@@ -57,11 +58,13 @@ Each bootstrap also installs `bin/pi-concentrate-prune` to `~/bin` and runs `cn 
 
 ### pi preferences
 
-`pi/settings.json` holds the pi preferences the bootstrap manages: `defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `enabledModels`, `showHardwareCursor`, and `packages` (which includes [pi-advisor-flow](https://www.npmjs.com/package/pi-advisor-flow)).
+`pi/settings.json` holds the pi preferences the bootstrap manages: `defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `enabledModels`, `showHardwareCursor`, and `packages` (which includes [pi-advisor-flow](https://www.npmjs.com/package/pi-advisor-flow) and [pi-antigravity-acp-provider](https://www.npmjs.com/package/pi-antigravity-acp-provider)).
 
 That file is merged into `~/.pi/agent/settings.json` rather than symlinked, because pi also keeps its own state there: `lastChangelogVersion`, `extensionChangelogVersions`, the theme, and anything you change inside pi. Only the listed keys are written, so the other keys survive. A listed key changed inside pi is put back on the next bootstrap. `enabledModels` replaces the current list, and `packages` is a union so other installed packages stay; removing an entry from `pi/settings.json` does not uninstall the package. Run the step on its own with `./bs pi-settings`.
 
 `cn` owns the same two default-model keys and refuses to refresh a tool whose settings differ from what it wrote. So the step also sets cn's default Pi model (`cn model pi <id>`) and records the value in cn's restore record, which keeps `cn refresh` working after a bootstrap.
+
+Once the settings are in place, the bootstrap runs `pi update --extensions`, which is pi's own reconcile pass. It installs a declared package that is missing from `~/.pi/agent/npm` and updates the ones that are already there, so adding a source to `packages` is enough to have it installed on the next bootstrap. It reconciles pi's whole package list, so a package installed by hand is updated too. It runs at the end of the bootstrap, after the Concentrate steps that write pi's settings and model catalog, because pi only installs what its settings file declares at the time it looks. A pinned source such as `npm:foo@1.2.3` is not part of that pass; pi installs it on its next start. Run the step on its own with `./bs pi-extensions`, then start pi (or run `/reload` inside it) to load a newly installed extension.
 
 ### Pi subagents in Herdr
 
@@ -137,6 +140,7 @@ The bootstrap uses three package managers:
 - **Concentrate API key** (`targets/concentrate-key.ts`, `./bs concentrate-key`): asks for the key with `cn key` when cn has none saved, so the secret stays in cn's own config directory. Skipped when a key is saved, when `CONCENTRATE_API_KEY` is set, or when stdin is not a terminal.
 - **Pi catalog pruner** (`bin/pi-concentrate-prune`, `targets/concentrate-prune.ts`, `./bs concentrate-prune`): copied to `~/bin` on every bootstrap, then `cn refresh` runs and the pruner keeps the newest model of each chosen line.
 - **pi preferences** (`pi/settings.json`, `targets/pi-settings.ts`, `./bs pi-settings`): merged into `~/.pi/agent/settings.json` on every bootstrap. Only the managed keys are written, so pi's changelog stamps and any setting changed inside pi stay as they are.
+- **pi extensions** (`targets/pi-extensions.ts`, `./bs pi-extensions`): runs `pi update --extensions` after the preferences are merged, so a package listed in `pi/settings.json` is installed during the bootstrap instead of on the next pi start. It reconciles pi's whole package list, hand-installed packages included. Pinned sources are left to pi itself. A missing pi, an offline machine, or a failing npm only warns, and pi retries on its next start.
 - **Anthropic Mythos model** (`targets/pi-mythos.ts`, `./bs pi-mythos`): adds `claude-mythos-5-2` to `~/.pi/agent/models.json` as its own `anthropic-mythos` provider. The provider uses the Anthropic API and the `$MYTHOS_API_KEY` key. A separate provider keeps the key away from the built-in `anthropic` models. Set the key in the environment, for example in the untracked `~/.extra`. The step runs after the Concentrate refresh because that refresh rewrites the catalog.
 - **agent skills** (`targets/skills.ts`, `./bs skills`): clones <https://github.com/murrayju/skills> into `~/.agents/skills`, the directory pi discovers skills in, and fast-forwards it to latest `main` on every bootstrap. Updating is best-effort: an offline machine, local commits, a diverged history, or a branch other than `main` only warns, so the rest of the bootstrap still runs. Skills that other tools install in that directory are left alone, so a directory those tools create before the first bootstrap is not replaced; the step warns about it instead.
 

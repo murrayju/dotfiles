@@ -16,5 +16,5 @@
     "concentrate/minimax-m3-1-flash"
   ],
   "showHardwareCursor": true,
-  "packages": ["npm:pi-advisor-flow"]
+  "packages": ["npm:pi-advisor-flow", "npm:pi-antigravity-acp-provider"]
 }
