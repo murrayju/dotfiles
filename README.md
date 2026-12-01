@@ -29,6 +29,7 @@ The new bootstrap system will:
 - Back up any existing files that differ from the repository versions
 - Install Oh My Zsh, Powerlevel10k theme, and Tmux Plugin Manager
 - Install [Homebrew](https://brew.sh/) and the formulae in `Brewfile` (macOS and Linux)
+- Set `default-cache-ttl` and `max-cache-ttl` in `~/.gnupg/gpg-agent.conf`, so pinentry asks for the gpg passphrase once per login session (`./bs gpg-agent`)
 - Install [mise](https://mise.jdx.dev/) and the tools in `dotfiles/.config/mise/config.toml`
 - Install or upgrade the [gh-stack](https://github.com/github/gh-stack) GitHub CLI extension (`./bs gh-stack`)
 - Install [pi](https://pi.dev/) if it is not already installed, then update pi and its packages
@@ -149,6 +150,18 @@ Separately from those, the bootstrap's own tooling (`build-strap`, `fs-extra`, `
 Path order matters. On macOS, Homebrew is prepended to `$PATH` so its modern GNU tools win. On Linux it is **appended**, because Homebrew's `bin` directory also contains duplicates of `gpg`, `ssh`, `python3`, `curl`, `sed`, `grep`, `dbus-*` and friends — and those must keep resolving to the distro's copies so they talk to the system's agents and services (most notably Ubuntu's systemd-managed `gpg-agent`, which breaks commit signing when a different `gpg` version talks to it). Tools you do want from Homebrew on Linux should be symlinked into `~/.local/bin`, which is ahead of everything. mise activates last, so mise tools beat both.
 
 For the same reason, the bootstrap appends the Linux Homebrew prefixes to its own process `$PATH` before it runs the installer (`putLinuxBrewOnProcessPath` in `targets/bootstrap.ts`). The installer only prints its "`/home/linuxbrew/.linuxbrew/bin` is not in your PATH" warning — and points at the `Next steps` snippet — when the prefix is missing from `$PATH` at install time, and following that snippet on Linux is exactly what breaks the ordering above. Seeding it also means `build-strap` finds `brew` by itself afterwards instead of appending `eval "$(brew shellenv)"` to the (symlinked) `.zshrc`.
+
+### Signing passphrase cache
+
+The bootstrap sets two keys in `~/.gnupg/gpg-agent.conf` (`./bs gpg-agent`): `default-cache-ttl` and `max-cache-ttl`, both 34560000 seconds (about 400 days). pinentry then asks for the signing passphrase once per login session instead of once per signature.
+
+The step merges those keys only. It rewrites them in place, or appends them, and copies every other line as it is, so an `enable-ssh-support`, a `default-cache-ttl-ssh`, or a similar setting stays as you wrote it. The values live in `CACHE_SETTINGS` in `targets/gpg-agent.ts`; change them there if a shorter lifetime is safer for a shared machine.
+
+The step also installs `~/bin/pinentry-guard` and sets `pinentry-program` to it. pi runs commands in its own terminal, so a curses prompt would draw on the pi screen and take the keyboard away from you. The guard prevents that: it runs a graphical pinentry when one exists (`pinentry-mac` on macOS), and it refuses to prompt for a command that pi started, because pi marks its commands with `PINENTRY_USER_DATA=pi`. Such a command fails at once with `signing failed: No pinentry`, and the display stays intact. The guard is installed first, and `pinentry-program` is managed only when that worked, so a failed copy leaves the old pinentry alone.
+
+The passphrase stays in the agent's memory, and gpg-agent does not write it to disk. It ends when the agent process ends, and a reboot always ends it. A logout alone may not: on Linux with user lingering enabled (check `loginctl show-user $USER --property=Linger`), the systemd agent outlives the session, so a machine that is only locked or suspended keeps the passphrase until the agent restarts. macOS has no systemd agent here, so the agent ends with its parent session.
+
+The step sets `~/.gnupg` to mode 700 and the file to mode 600, because gpg warns about a homedir or a file that other users can read. That is also why the file is written instead of symlinked; a symlinked file is replaced by a regular one. When the content changes, the old file goes to `~/.dotfiles_backup/` first, and the step runs `gpgconf --reload gpg-agent` so the running agent picks up the values without a new login. The step writes to `$GNUPGHOME` when it is set, because that is where gpg looks.
 
 ### Migrating an existing Linux install
 

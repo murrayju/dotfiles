@@ -19,6 +19,9 @@ cd ~/.dotfiles && ./bs
 # Linux only: install the distro packages the dotfiles rely on (needs sudo)
 cd ~/.dotfiles && ./bs apt
 
+# Write the managed gpg-agent settings, so pinentry asks once per login session (the bootstrap does this too)
+cd ~/.dotfiles && ./bs gpg-agent
+
 # Install or upgrade the GitHub CLI `gh stack` extension (the bootstrap does this too)
 cd ~/.dotfiles && ./bs gh-stack
 
@@ -101,6 +104,7 @@ alias
 - `package.json` / `bun.lock` - Build tooling dependencies (`build-strap`, `fs-extra`, `typescript`, `prettier`); `bun.lock` is committed
 - `Brewfile` - System tools, libraries, and apps via Homebrew, with `if OS.mac?` / `if OS.linux?` blocks. On Linux it intentionally avoids anything that would shadow distro tools or system services.
 - `packages/apt.txt` - Debian/Ubuntu packages (gnupg, openssh-client, bash-completion, bubblewrap, …)
+- `targets/gpg-agent.ts` - `./bs gpg-agent`; sets `default-cache-ttl` and `max-cache-ttl` to 34560000 seconds (about 400 days) in `~/.gnupg/gpg-agent.conf`, so pinentry asks for the signing passphrase once per login session instead of once per signature. It merges only the keys it manages and rewrites or appends them in place, so an `enable-ssh-support`, a `default-cache-ttl-ssh`, or any other line stays as it is. It sets `$GNUPGHOME` or `~/.gnupg` to mode 700 and the file to mode 600, because gpg warns about a homedir or a file that other users can read. When the file changes, the old content goes to `~/.dotfiles_backup/gpg-agent.conf-<timestamp>` and the step runs `gpgconf --homedir <homedir> --reload gpg-agent`; a failed reload only warns, because the next agent start reads the file. The cache lives in the agent's memory and is never written to disk, so it ends when the agent process ends, and a reboot always ends it. A logout alone may not end the agent on Linux with user lingering enabled, so a machine that is only locked or suspended keeps the passphrase until the agent restarts. The step also copies `bin/pinentry-guard` to `~/bin` and sets `pinentry-program` to it, so a gpg call that pi starts never draws a curses prompt on the pi terminal. The guard runs a graphical pinentry when one exists, and otherwise refuses to prompt for a command marked with `PINENTRY_USER_DATA=pi`, which fails at once instead of damaging the display. `pinentry-program` is managed only when that copy worked. The bootstrap runs this step after the Brewfile install, because macOS gets `gpg` from Homebrew.
 - `dotfiles/.config/mise/config.toml` - Global developer tools via mise (Node, Go, Neovim, ripgrep, and more)
 - `macos.sh` - Configures macOS system preferences and Finder settings
 

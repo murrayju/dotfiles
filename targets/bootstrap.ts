@@ -9,6 +9,7 @@ import installGhStack from './gh-stack.ts';
 import installSkills from './skills.ts';
 import installPiHerdrSubagents from './pi-herdr-subagents.ts';
 import installConcentrate from './concentrate.ts';
+import configureGpgAgent from './gpg-agent.ts';
 import configureConcentrateKey from './concentrate-key.ts';
 import configureConcentratePi from './concentrate-configure.ts';
 import installPiSettings from './pi-settings.ts';
@@ -288,6 +289,9 @@ export default async function main() {
   putLinuxBrewOnProcessPath();
   await ensureBrewInstalled();
   await ensureBrewfileInstalled(path.join(__dirname, '..', 'Brewfile'));
+
+  console.log('\n🔐 Configuring gpg-agent...');
+  await configureGpgAgent();
 
   console.log('\n🧰 Installing mise and its tools...');
   installMiseTools();
