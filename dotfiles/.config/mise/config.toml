@@ -19,3 +19,6 @@ shfmt = "latest"
 starship = "latest"
 uv = "latest"
 vim = "latest"
+
+[settings.self_update]
+auto = true
