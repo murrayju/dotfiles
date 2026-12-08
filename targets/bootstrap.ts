@@ -10,6 +10,7 @@ import installSkills from './skills.ts';
 import installPiHerdrSubagents from './pi-herdr-subagents.ts';
 import installConcentrate from './concentrate.ts';
 import configureSshSigning from './ssh-signing.ts';
+import installRex from './rex.ts';
 import configureConcentrateKey from './concentrate-key.ts';
 import configureConcentratePi from './concentrate-configure.ts';
 import installPiSettings from './pi-settings.ts';
@@ -298,6 +299,11 @@ export default async function main() {
 
   console.log('\n🔐 Setting up SSH commit signing...');
   await configureSshSigning();
+
+  if (os.platform() === 'linux') {
+    console.log('\n🦖 Installing Rex...');
+    await installRex();
+  }
 
   console.log('\n🤖 Installing or updating pi...');
   await installPi();
