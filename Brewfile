@@ -42,6 +42,9 @@ if OS.mac?
   brew 'lua'
   brew 'gs'
 
+  # GnuPG checks the signatures of commits from before SSH signing; macOS
+  # ships none.
+  brew 'gnupg'
   brew 'git'
   brew 'git-lfs'
 

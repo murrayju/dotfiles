@@ -133,7 +133,7 @@ When setting up a new Mac, you may want to set some sensible macOS defaults:
 The bootstrap uses three package managers:
 
 - **Homebrew** (`Brewfile`): system tools, libraries, fonts, and apps. The file is a Ruby DSL with `if OS.mac?` / `if OS.linux?` blocks, so `brew bundle --file Brewfile` is valid on either platform. macOS gets the GNU userland and casks; Linux gets only what Homebrew is genuinely best at (fonts), because anything with system integration has to come from the distro.
-- **apt** (`packages/apt.txt`, `./bs apt`): Debian/Ubuntu packages (openssh-client, bash-completion, bubblewrap, …). Linux-only and opt-in, because it needs sudo.
+- **apt** (`packages/apt.txt`, `./bs apt`): Debian/Ubuntu packages (gnupg, openssh-client, bash-completion, bubblewrap, …). Linux-only and opt-in, because it needs sudo.
 - **mise** (`dotfiles/.config/mise/config.toml`): language runtimes and developer CLIs (Node, Go, Neovim, ripgrep, starship, and more). Projects can pin their own versions with a `mise.toml` or `.tool-versions` file.
 - **gh-stack** (`targets/gh-stack.ts`, `./bs gh-stack`): installs or upgrades the official `github/gh-stack` extension for `gh` after mise installs `gh`. Skips with a warning if `gh` is missing, offline, or another extension owns `gh stack`.
 - **pi** (`targets/pi.ts`, `./bs pi`): installed with <https://pi.dev/install.sh> when it is missing, then updated with `pi update` and `pi update --extensions`. Not a package manager, but it is the one tool that installs itself outside of them, so the step updates it in place. An update that fails only warns, because the rest of the bootstrap still has work to do.
@@ -162,7 +162,7 @@ The bootstrap step (`./bs ssh-signing`) does the setup on each machine:
 - It adds the public key to GitHub as a **signing** key, named after the host, so GitHub shows the commits as Verified. The check reads the public list of signing keys, so it needs no extra scope. The upload needs the `admin:ssh_signing_key` scope: in a terminal the step runs `gh auth refresh` once to get it, and otherwise it tells you the command. When gh is not logged in or the machine is offline, the step only warns. Run `./bs ssh-signing` again later.
 - It writes `~/.ssh/allowed_signers` from your public GitHub signing keys plus this machine's key, so `git log --show-signature` and `git verify-commit` can check signatures locally (`gpg.ssh.allowedSignersFile`). git shows the signer as your GitHub login. The file changes only when the bootstrap runs, so run `./bs ssh-signing` after you add a key on another machine.
 
-A key without a passphrase is only as safe as the file: anyone who can read `~/.ssh/id_ed25519` can sign as you. To remove a machine, delete its key under GitHub **Settings → SSH and GPG keys**. Keep your old GPG key there too, so commits signed before the change stay Verified.
+A key without a passphrase is only as safe as the file: anyone who can read `~/.ssh/id_ed25519` can sign as you. To remove a machine, delete its key under GitHub **Settings → SSH and GPG keys**. Keep your old GPG key there too, so commits signed before the change stay Verified. The bootstrap still installs `gnupg`, so git can check those older signatures locally.
 
 ### Migrating an existing Linux install
 
