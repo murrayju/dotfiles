@@ -29,9 +29,9 @@ The new bootstrap system will:
 - Back up any existing files that differ from the repository versions
 - Install Oh My Zsh, Powerlevel10k theme, and Tmux Plugin Manager
 - Install [Homebrew](https://brew.sh/) and the formulae in `Brewfile` (macOS and Linux)
-- Set `default-cache-ttl` and `max-cache-ttl` in `~/.gnupg/gpg-agent.conf`, so pinentry asks for the gpg passphrase once per login session (`./bs gpg-agent`)
 - Install [mise](https://mise.jdx.dev/) and the tools in `dotfiles/.config/mise/config.toml`
 - Install or upgrade the [gh-stack](https://github.com/github/gh-stack) GitHub CLI extension (`./bs gh-stack`)
+- Create this machine's SSH signing key and add it to GitHub (`./bs ssh-signing`, see [Commit signing](#commit-signing))
 - Install [pi](https://pi.dev/) if it is not already installed, then update pi and its packages
 - Clone [murrayju/skills](https://github.com/murrayju/skills) into `~/.agents/skills` and fast-forward it to latest `main`
 - Clone [pi-herdr-subagents](https://github.com/murrayju/pi-herdr-subagents) into Pi's global extensions and fast-forward it to latest `main`
@@ -133,7 +133,7 @@ When setting up a new Mac, you may want to set some sensible macOS defaults:
 The bootstrap uses three package managers:
 
 - **Homebrew** (`Brewfile`): system tools, libraries, fonts, and apps. The file is a Ruby DSL with `if OS.mac?` / `if OS.linux?` blocks, so `brew bundle --file Brewfile` is valid on either platform. macOS gets the GNU userland and casks; Linux gets only what Homebrew is genuinely best at (fonts), because anything with system integration has to come from the distro.
-- **apt** (`packages/apt.txt`, `./bs apt`): Debian/Ubuntu packages (gnupg, openssh-client, bash-completion, bubblewrap, …). Linux-only and opt-in, because it needs sudo.
+- **apt** (`packages/apt.txt`, `./bs apt`): Debian/Ubuntu packages (openssh-client, bash-completion, bubblewrap, …). Linux-only and opt-in, because it needs sudo.
 - **mise** (`dotfiles/.config/mise/config.toml`): language runtimes and developer CLIs (Node, Go, Neovim, ripgrep, starship, and more). Projects can pin their own versions with a `mise.toml` or `.tool-versions` file.
 - **gh-stack** (`targets/gh-stack.ts`, `./bs gh-stack`): installs or upgrades the official `github/gh-stack` extension for `gh` after mise installs `gh`. Skips with a warning if `gh` is missing, offline, or another extension owns `gh stack`.
 - **pi** (`targets/pi.ts`, `./bs pi`): installed with <https://pi.dev/install.sh> when it is missing, then updated with `pi update` and `pi update --extensions`. Not a package manager, but it is the one tool that installs itself outside of them, so the step updates it in place. An update that fails only warns, because the rest of the bootstrap still has work to do.
@@ -151,21 +151,17 @@ Path order matters. On macOS, Homebrew is prepended to `$PATH` so its modern GNU
 
 For the same reason, the bootstrap appends the Linux Homebrew prefixes to its own process `$PATH` before it runs the installer (`putLinuxBrewOnProcessPath` in `targets/bootstrap.ts`). The installer only prints its "`/home/linuxbrew/.linuxbrew/bin` is not in your PATH" warning — and points at the `Next steps` snippet — when the prefix is missing from `$PATH` at install time, and following that snippet on Linux is exactly what breaks the ordering above. Seeding it also means `build-strap` finds `brew` by itself afterwards instead of appending `eval "$(brew shellenv)"` to the (symlinked) `.zshrc`.
 
-### Signing passphrase cache
+### Commit signing
 
-The bootstrap sets two keys in `~/.gnupg/gpg-agent.conf` (`./bs gpg-agent`): `default-cache-ttl` and `max-cache-ttl`, both 34560000 seconds (about 400 days). pinentry then asks for the signing passphrase once per login session instead of once per signature.
+git signs every commit and tag with an SSH key (`gpg.format = ssh` in `dotfiles/.gitconfig`). Each machine has its own key at `~/.ssh/id_ed25519`, so the tracked config is the same everywhere and a lost machine costs only its own key.
 
-The step merges those keys only. It rewrites them in place, or appends them, and copies every other line as it is, so an `enable-ssh-support`, a `default-cache-ttl-ssh`, or a similar setting stays as you wrote it. The values live in `CACHE_SETTINGS` in `targets/gpg-agent.ts`; change them there if a shorter lifetime is safer for a shared machine.
+The bootstrap step (`./bs ssh-signing`) does the setup on each machine:
 
-The step also installs `~/bin/pinentry-guard` and sets `pinentry-program` to it. pi runs commands in its own terminal, so a curses prompt would draw on the pi screen and take the keyboard away from you. The guard prevents that: it runs a graphical pinentry when one exists (`pinentry-mac` on macOS), and it refuses to prompt for a command that pi started, because pi marks its commands with `PINENTRY_USER_DATA=pi`. Such a command fails at once with `signing failed: No pinentry`, and the display stays intact. The guard is installed first, and `pinentry-program` is managed only when that worked, so a failed copy leaves the old pinentry alone.
+- It creates `~/.ssh/id_ed25519` without a passphrase when the key is missing. git then signs without a prompt, also in commands that pi runs. A key that already exists is kept, and the step warns when it has a passphrase.
+- It removes a GnuPG key ID from `user.signingkey` in `~/.gitconfig.local`, because that file loads last and would hide the SSH key.
+- It adds the public key to GitHub as a **signing** key, named after the host, so GitHub shows the commits as Verified. The check reads the public list of signing keys, so it needs no extra scope. The upload needs the `admin:ssh_signing_key` scope: in a terminal the step runs `gh auth refresh` once to get it, and otherwise it tells you the command. When gh is not logged in or the machine is offline, the step only warns. Run `./bs ssh-signing` again later.
 
-pi can also unlock the key itself. The bootstrap links `.pi/agent/extensions/gpg-unlock/` into `~/.pi/agent/extensions/`, the directory pi discovers extensions in. The extension sets `PINENTRY_USER_DATA=pi` for the commands pi runs, which is the value the guard reads. When a command can sign and gpg-agent holds no passphrase, the extension asks for the passphrase in a pi dialog with a hidden input, signs a throwaway file, and gpg-agent caches the passphrase. The bootstrap sets that cache to about 400 days, so the unlock lasts until the agent restarts. gpg-agent's own defaults are much shorter: 10 minutes, refreshed on each use, with a 2 hour cap. `/gpg-unlock` opens the same dialog when you want to unlock early. If you cancel, the command is blocked with a reason, so it never reaches a prompt that cannot be drawn.
-
-The passphrase goes to one gpg process on stdin. The extension does not write it to disk, to the session transcript, or to an argument list. `gpgconf --reload gpg-agent` empties the agent cache, so unlock once with `/gpg-unlock` after a bootstrap that rewrites `gpg-agent.conf`.
-
-The passphrase stays in the agent's memory, and gpg-agent does not write it to disk. It ends when the agent process ends, and a reboot always ends it. A logout alone may not: on Linux with user lingering enabled (check `loginctl show-user $USER --property=Linger`), the systemd agent outlives the session, so a machine that is only locked or suspended keeps the passphrase until the agent restarts. macOS has no systemd agent here, so the agent ends with its parent session.
-
-The step sets `~/.gnupg` to mode 700 and the file to mode 600, because gpg warns about a homedir or a file that other users can read. That is also why the file is written instead of symlinked; a symlinked file is replaced by a regular one. When the content changes, the old file goes to `~/.dotfiles_backup/` first, and the step runs `gpgconf --reload gpg-agent` so the running agent picks up the values without a new login. The step writes to `$GNUPGHOME` when it is set, because that is where gpg looks.
+A key without a passphrase is only as safe as the file: anyone who can read `~/.ssh/id_ed25519` can sign as you. To remove a machine, delete its key under GitHub **Settings → SSH and GPG keys**. Keep your old GPG key there too, so commits signed before the change stay Verified.
 
 ### Migrating an existing Linux install
 
@@ -175,10 +171,6 @@ Because the Linux branch of the `Brewfile` no longer installs anything that dupl
 # Check for dependents first; only remove what nothing else needs.
 brew uses --installed gnupg openssh screen php grep findutils coreutils gnu-sed
 brew uninstall gnupg openssh screen php grep findutils coreutils gnu-sed
-
-# Let the system gpg-agent take over again (note: /usr/bin/gpgconf).
-/usr/bin/gpgconf --kill gpg-agent
-/usr/bin/gpg --list-secret-keys   # then test a signed commit
 ```
 
 Finally, make sure `brew shellenv` is **not** left in `~/.extra`, `~/.profile`, or `~/.bashrc`. On Linux that re-prepends Homebrew and undoes the ordering above — which is exactly what makes `gpg` and `ssh` talk to the wrong agents.

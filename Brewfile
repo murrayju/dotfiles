@@ -42,8 +42,6 @@ if OS.mac?
   brew 'lua'
   brew 'gs'
 
-  # GnuPG to enable PGP-signing commits; macOS ships none.
-  brew 'gnupg'
   brew 'git'
   brew 'git-lfs'
 

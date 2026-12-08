@@ -30,10 +30,3 @@ export LESS_TERMCAP_md="${yellow}"
 # Don’t clear the screen after quitting a manual page.
 export MANPAGER='less -X'
 
-# Let gpg-agent find the terminal it should ask for a passphrase on. Only
-# meaningful for interactive shells, and only when gpg is actually installed.
-if [ -t 0 ] && command -v gpg >/dev/null 2>&1; then
-  gpg_tty=$(tty)
-  export GPG_TTY="$gpg_tty"
-  unset gpg_tty
-fi

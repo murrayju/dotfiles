@@ -7,7 +7,7 @@ const EXTENSION_NAME = 'gh stack';
 const EXTENSION_REPO = 'github/gh-stack';
 
 /** Build an environment with mise shims on PATH and interactive prompts off. */
-function ghEnvironment(): NodeJS.ProcessEnv {
+export function ghEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     GH_PROMPT_DISABLED: '1',

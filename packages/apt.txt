@@ -1,6 +1,6 @@
 # Debian/Ubuntu system packages, installed by `./bs apt` (needs sudo).
 # These are the tools that must come from the distro rather than Homebrew, so
-# they integrate with system services (gpg-agent, ssh-agent, glib, dbus, ...).
+# they integrate with system services (ssh-agent, glib, dbus, ...).
 # One package name per line; `#` starts a comment.
 
 bash-completion
@@ -13,7 +13,6 @@ file
 ghostscript
 git
 git-lfs
-gnupg
 imagemagick
 iproute2
 moreutils

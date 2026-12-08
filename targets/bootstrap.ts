@@ -9,7 +9,7 @@ import installGhStack from './gh-stack.ts';
 import installSkills from './skills.ts';
 import installPiHerdrSubagents from './pi-herdr-subagents.ts';
 import installConcentrate from './concentrate.ts';
-import configureGpgAgent from './gpg-agent.ts';
+import configureSshSigning from './ssh-signing.ts';
 import configureConcentrateKey from './concentrate-key.ts';
 import configureConcentratePi from './concentrate-configure.ts';
 import installPiSettings from './pi-settings.ts';
@@ -290,14 +290,14 @@ export default async function main() {
   await ensureBrewInstalled();
   await ensureBrewfileInstalled(path.join(__dirname, '..', 'Brewfile'));
 
-  console.log('\n🔐 Configuring gpg-agent...');
-  await configureGpgAgent();
-
   console.log('\n🧰 Installing mise and its tools...');
   installMiseTools();
 
   console.log('\n📚 Installing GitHub CLI gh-stack extension...');
   await installGhStack();
+
+  console.log('\n🔐 Setting up SSH commit signing...');
+  await configureSshSigning();
 
   console.log('\n🤖 Installing or updating pi...');
   await installPi();
