@@ -160,6 +160,7 @@ The bootstrap step (`./bs ssh-signing`) does the setup on each machine:
 - It creates `~/.ssh/id_ed25519` without a passphrase when the key is missing. git then signs without a prompt, also in commands that pi runs. A key that already exists is kept, and the step warns when it has a passphrase.
 - It removes a GnuPG key ID from `user.signingkey` in `~/.gitconfig.local`, because that file loads last and would hide the SSH key.
 - It adds the public key to GitHub as a **signing** key, named after the host, so GitHub shows the commits as Verified. The check reads the public list of signing keys, so it needs no extra scope. The upload needs the `admin:ssh_signing_key` scope: in a terminal the step runs `gh auth refresh` once to get it, and otherwise it tells you the command. When gh is not logged in or the machine is offline, the step only warns. Run `./bs ssh-signing` again later.
+- It writes `~/.ssh/allowed_signers` from your public GitHub signing keys plus this machine's key, so `git log --show-signature` and `git verify-commit` can check signatures locally (`gpg.ssh.allowedSignersFile`). git shows the signer as your GitHub login. The file changes only when the bootstrap runs, so run `./bs ssh-signing` after you add a key on another machine.
 
 A key without a passphrase is only as safe as the file: anyone who can read `~/.ssh/id_ed25519` can sign as you. To remove a machine, delete its key under GitHub **Settings → SSH and GPG keys**. Keep your old GPG key there too, so commits signed before the change stay Verified.
 

@@ -221,6 +221,11 @@
 [gpg]
 	format = ssh
 
+[gpg "ssh"]
+	# The signing keys from GitHub, so git can check signatures locally.
+	# `./bs ssh-signing` writes this file.
+	allowedSignersFile = ~/.ssh/allowed_signers
+
 [init]
 	defaultBranch = main
 

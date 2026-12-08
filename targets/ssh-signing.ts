@@ -10,6 +10,9 @@ const SSH_DIR: string = path.join(HOME_DIR, '.ssh');
 const SIGNING_KEY_FILE: string = path.join(SSH_DIR, 'id_ed25519');
 const SIGNING_PUBLIC_KEY_FILE: string = `${SIGNING_KEY_FILE}.pub`;
 const LOCAL_GIT_CONFIG_FILE: string = path.join(HOME_DIR, '.gitconfig.local');
+// dotfiles/.gitconfig names this file in `gpg.ssh.allowedSignersFile`.
+const ALLOWED_SIGNERS_FILE: string = path.join(SSH_DIR, 'allowed_signers');
+const RETRY_HINT = 'Log in with `gh auth login`, then run `./bs ssh-signing`.';
 // ssh refuses keys in a directory that other users can open.
 const SSH_DIR_MODE: number = 0o700;
 const SIGNING_KEY_SCOPE = 'admin:ssh_signing_key';
@@ -169,45 +172,14 @@ function refreshSigningKeyScope(env: NodeJS.ProcessEnv): boolean {
 
 /**
  * Register the key with GitHub as a signing key, so GitHub shows the commits
- * as Verified.
- *
- * The list of signing keys is public, so the check needs no extra scope. Only
- * the upload needs `admin:ssh_signing_key`. Failures warn, and a later
- * `./bs ssh-signing` tries again.
+ * as Verified. Only the upload needs `admin:ssh_signing_key`.
  */
-function registerSigningKey(): void {
-  const env: NodeJS.ProcessEnv = ghEnvironment();
-  const retryHint = `Log in with \`gh auth login\`, then run \`./bs ssh-signing\`.`;
-
-  const login: string | undefined = ghOutput(
-    ['api', 'user', '--jq', '.login'],
-    env,
-  );
-  if (!login) {
-    console.warn(
-      `⚠️  Could not register the signing key: gh is missing, offline, or not logged in. ${retryHint}`,
-    );
-    return;
-  }
-
-  const registeredKeys: string | undefined = ghOutput(
-    ['api', '--paginate', `users/${login}/ssh_signing_keys`, '--jq', '.[].key'],
-    env,
-  );
-  if (registeredKeys === undefined) {
-    console.warn(
-      `⚠️  Could not read the GitHub signing keys of ${login}. ${retryHint}`,
-    );
-    return;
-  }
-
-  const localKey: string = keyMaterial(
-    fs.readFileSync(SIGNING_PUBLIC_KEY_FILE, 'utf8'),
-  );
-  const isRegistered: boolean = registeredKeys
-    .split('\n')
-    .some((line) => line.trim() !== '' && keyMaterial(line) === localKey);
-  if (isRegistered) {
+function registerSigningKey(
+  env: NodeJS.ProcessEnv,
+  githubKeys: string[],
+  localKey: string,
+): void {
+  if (githubKeys.includes(localKey)) {
     console.log(`✅ GitHub has the signing key of ${machineName()}`);
     return;
   }
@@ -228,19 +200,47 @@ function registerSigningKey(): void {
   }
   if (error !== undefined) {
     console.warn(`⚠️  Could not add the signing key to GitHub:\n${error}`);
-    console.warn(`  ${retryHint}`);
+    console.warn(`  ${RETRY_HINT}`);
     return;
   }
   console.log(`✅ Added the signing key of ${machineName()} to GitHub`);
 }
 
 /**
- * Sign commits and tags with this machine's SSH key.
+ * Write the keys that git accepts when it checks a signature.
  *
- * dotfiles/.gitconfig selects SSH signing and names the key. This step
- * creates the key, clears an old GnuPG override, and registers the key with
- * GitHub. It runs after mise, because `gh` comes from mise. A failure warns
- * and does not stop the rest of the bootstrap.
+ * The file trusts the GitHub signing keys of `login`, which are the keys of
+ * all your machines, and this machine's key. Each line names `login` as the
+ * signer, so git shows `Good "git" signature for <login>`. The GitHub list is
+ * the source, so a key that you delete on GitHub stops being trusted at the
+ * next bootstrap.
+ */
+function writeAllowedSigners(login: string, keys: string[]): void {
+  const text: string = keys
+    .map((key) => `${login} namespaces="git" ${key}\n`)
+    .join('');
+  const currentText: string | undefined = fs.existsSync(ALLOWED_SIGNERS_FILE)
+    ? fs.readFileSync(ALLOWED_SIGNERS_FILE, 'utf8')
+    : undefined;
+  if (currentText === text) {
+    console.log(`✅ Allowed signers are up to date (${ALLOWED_SIGNERS_FILE})`);
+    return;
+  }
+  fs.writeFileSync(ALLOWED_SIGNERS_FILE, text, { mode: 0o644 });
+  console.log(
+    `✅ Wrote ${keys.length} allowed signing keys (${ALLOWED_SIGNERS_FILE})`,
+  );
+}
+
+/**
+ * Sign commits and tags with this machine's SSH key, and check signatures
+ * with the GitHub signing keys.
+ *
+ * dotfiles/.gitconfig selects SSH signing and names the key and the allowed
+ * signers file. This step creates the key, clears an old GnuPG override,
+ * registers the key with GitHub, and writes the allowed signers. It runs after
+ * mise, because `gh` comes from mise. A failure warns and does not stop the
+ * rest of the bootstrap.
  */
 export default async function configureSshSigning(): Promise<void> {
   try {
@@ -252,5 +252,39 @@ export default async function configureSshSigning(): Promise<void> {
     return;
   }
   removeGpgSigningKeyOverride();
-  registerSigningKey();
+
+  const env: NodeJS.ProcessEnv = ghEnvironment();
+  const login: string | undefined = ghOutput(
+    ['api', 'user', '--jq', '.login'],
+    env,
+  );
+  if (!login) {
+    console.warn(
+      `⚠️  Could not reach GitHub: gh is missing, offline, or not logged in. ${RETRY_HINT}`,
+    );
+    return;
+  }
+  // The list of signing keys is public, so reading it needs no extra scope.
+  const githubKeyLines: string | undefined = ghOutput(
+    ['api', '--paginate', `users/${login}/ssh_signing_keys`, '--jq', '.[].key'],
+    env,
+  );
+  if (githubKeyLines === undefined) {
+    console.warn(
+      `⚠️  Could not read the GitHub signing keys of ${login}. ${RETRY_HINT}`,
+    );
+    return;
+  }
+  const githubKeys: string[] = githubKeyLines
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map(keyMaterial);
+  const localKey: string = keyMaterial(
+    fs.readFileSync(SIGNING_PUBLIC_KEY_FILE, 'utf8'),
+  );
+
+  registerSigningKey(env, githubKeys, localKey);
+  // Add this machine's key also when the upload failed, so local commits
+  // still pass the check.
+  writeAllowedSigners(login, [...new Set([...githubKeys, localKey])]);
 }
