@@ -11,7 +11,7 @@ import installPiHerdrSubagents from './pi-herdr-subagents.ts';
 import installConcentrate from './concentrate.ts';
 import configureSshSigning from './ssh-signing.ts';
 import configureSshAuthorizedKeys from './ssh-authorized-keys.ts';
-import installRex from './rex.ts';
+import installRex, { isRexEnabled, REX_ENABLE_ENV_VAR } from './rex.ts';
 import configureConcentrateKey from './concentrate-key.ts';
 import configureConcentratePi from './concentrate-configure.ts';
 import installPiSettings from './pi-settings.ts';
@@ -305,8 +305,14 @@ export default async function main() {
   await configureSshAuthorizedKeys();
 
   if (os.platform() === 'linux') {
-    console.log('\n🦖 Setting up Rex...');
-    await installRex();
+    if (isRexEnabled()) {
+      console.log('\n🦖 Setting up Rex...');
+      await installRex();
+    } else {
+      console.log(
+        `\n🦖 Skipping Rex (set ${REX_ENABLE_ENV_VAR}=1 or run "./bs rex" to enable)`,
+      );
+    }
   }
 
   console.log('\n🤖 Installing or updating pi...');

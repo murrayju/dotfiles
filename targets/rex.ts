@@ -7,6 +7,13 @@ const HOME_DIR: string = os.homedir();
 const REX_INSTALL_URL: string = 'https://pkgs.superlogical.com/rex/install.sh';
 const REX_INSTALL_COMMAND: string = `curl -fsSL ${REX_INSTALL_URL} | sh`;
 const REX_TAILSCALE_DROPIN_NAME: string = '10-tailscale.conf';
+export const REX_ENABLE_ENV_VAR: string = 'DOTFILES_ENABLE_REX';
+
+/** Return true when Rex bootstrap setup is enabled in the environment. */
+export function isRexEnabled(): boolean {
+  const value = (process.env[REX_ENABLE_ENV_VAR] ?? '').trim().toLowerCase();
+  return value === '1' || value === 'true' || value === 'yes';
+}
 
 /**
  * Return true when `binary` is Superlogical's Rex.
