@@ -33,7 +33,7 @@ The new bootstrap system will:
 - Install or upgrade the [gh-stack](https://github.com/github/gh-stack) GitHub CLI extension (`./bs gh-stack`)
 - Create this machine's SSH signing key and add it to GitHub (`./bs ssh-signing`, see [Commit signing](#commit-signing))
 - Sync your GitHub SSH authentication keys into `~/.ssh/authorized_keys` (`./bs ssh-authorized-keys`, see [SSH authorized keys](#ssh-authorized-keys))
-- Install Rex on Linux if it is not already installed (`./bs rex`)
+- Install Rex on Linux, set up its systemd server, and enable built-in Tailscale if needed (`./bs rex`)
 - Install [pi](https://pi.dev/) if it is not already installed, then update pi and its packages
 - Clone [murrayju/skills](https://github.com/murrayju/skills) into `~/.agents/skills` and fast-forward it to latest `main`
 - Clone [pi-herdr-subagents](https://github.com/murrayju/pi-herdr-subagents) into Pi's global extensions and fast-forward it to latest `main`
@@ -138,7 +138,7 @@ The bootstrap uses three package managers:
 - **apt** (`packages/apt.txt`, `./bs apt`): Debian/Ubuntu packages (gnupg, openssh-client, bash-completion, bubblewrap, …). Linux-only and opt-in, because it needs sudo.
 - **mise** (`dotfiles/.config/mise/config.toml`): language runtimes and developer CLIs (Node, Go, Neovim, ripgrep, starship, and more). Projects can pin their own versions with a `mise.toml` or `.tool-versions` file.
 - **gh-stack** (`targets/gh-stack.ts`, `./bs gh-stack`): installs or upgrades the official `github/gh-stack` extension for `gh` after mise installs `gh`. Skips with a warning if `gh` is missing, offline, or another extension owns `gh stack`.
-- **Rex** (`targets/rex.ts`, `./bs rex`): Linux-only. Installs Rex with `curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh` when missing, adding the system package repository so normal system updates keep it current. Skips when Rex is already installed so later bootstrap runs do not ask for `sudo`.
+- **Rex** (`targets/rex.ts`, `./bs rex`): Linux-only. Installs Rex with `curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh` when missing (adding the system package repository so normal system updates keep it current), runs `rex server install` when its systemd user unit is not already enabled and active, configures a `rex.service.d/10-tailscale.conf` systemd user drop-in and enables `rex.service` so built-in Tailscale starts automatically at boot (without restarting a running server), and runs `rex server tailscale on` if the running server still has Tailscale disabled. Skips binary installation when Rex is already installed so later bootstrap runs do not ask for `sudo`.
 - **pi** (`targets/pi.ts`, `./bs pi`): installed with <https://pi.dev/install.sh> when it is missing, then updated with `pi update` and `pi update --extensions`. Not a package manager, but it is the one tool that installs itself outside of them, so the step updates it in place. An update that fails only warns, because the rest of the bootstrap still has work to do.
 - **Concentrate CLI** (`targets/concentrate.ts`, `./bs concentrate`): installed with its [install script](https://github.com/concentrateai-hq/cli) when `cn` is missing. Like pi, it installs itself outside the package managers and only needs Node.js 22.13+ (from mise).
 - **Concentrate API key** (`targets/concentrate-key.ts`, `./bs concentrate-key`): asks for the key with `cn key` when cn has none saved, so the secret stays in cn's own config directory. Skipped when a key is saved, when `CONCENTRATE_API_KEY` is set, or when stdin is not a terminal.

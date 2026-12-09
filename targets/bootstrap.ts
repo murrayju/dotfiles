@@ -305,7 +305,7 @@ export default async function main() {
   await configureSshAuthorizedKeys();
 
   if (os.platform() === 'linux') {
-    console.log('\n🦖 Installing Rex...');
+    console.log('\n🦖 Setting up Rex...');
     await installRex();
   }
 
