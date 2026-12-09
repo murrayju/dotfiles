@@ -32,6 +32,7 @@ The new bootstrap system will:
 - Install [mise](https://mise.jdx.dev/) and the tools in `dotfiles/.config/mise/config.toml`
 - Install or upgrade the [gh-stack](https://github.com/github/gh-stack) GitHub CLI extension (`./bs gh-stack`)
 - Create this machine's SSH signing key and add it to GitHub (`./bs ssh-signing`, see [Commit signing](#commit-signing))
+- Sync your GitHub SSH authentication keys into `~/.ssh/authorized_keys` (`./bs ssh-authorized-keys`, see [SSH authorized keys](#ssh-authorized-keys))
 - Install Rex on Linux if it is not already installed (`./bs rex`)
 - Install [pi](https://pi.dev/) if it is not already installed, then update pi and its packages
 - Clone [murrayju/skills](https://github.com/murrayju/skills) into `~/.agents/skills` and fast-forward it to latest `main`
@@ -165,6 +166,20 @@ The bootstrap step (`./bs ssh-signing`) does the setup on each machine:
 - It writes `~/.ssh/allowed_signers` from your public GitHub signing keys plus this machine's key, so `git log --show-signature` and `git verify-commit` can check signatures locally (`gpg.ssh.allowedSignersFile`). git shows the signer as your GitHub login. The file changes only when the bootstrap runs, so run `./bs ssh-signing` after you add a key on another machine.
 
 A key without a passphrase is only as safe as the file: anyone who can read `~/.ssh/id_ed25519` can sign as you. To remove a machine, delete its key under GitHub **Settings → SSH and GPG keys**. Keep your old GPG key there too, so commits signed before the change stay Verified. The bootstrap still installs `gnupg`, so git can check those older signatures locally.
+
+### SSH authorized keys
+
+The bootstrap step (`./bs ssh-authorized-keys`) pulls the public SSH **authentication** keys of the logged-in `gh` account (`users/<login>/keys`) into a managed block inside `~/.ssh/authorized_keys`:
+
+- Lines outside the `# BEGIN dotfiles github-authorized-keys` / `# END dotfiles github-authorized-keys` markers stay untouched, so local, cloud, or device keys are preserved.
+- Pre-existing plain (option-free) lines that match a GitHub key are moved into the managed block (with a backup saved in `~/.dotfiles_backup/`), so deleting that key on GitHub removes it here on the next run. Lines with OpenSSH key options (such as `command="..."` or `from="..."`) stay outside and are not duplicated inside the managed block.
+- Every key returned by GitHub is validated before writing, and `~/.ssh/authorized_keys` is replaced atomically with mode `600` (symlinks are left alone). If `gh` is offline or unauthenticated, or if GitHub returns zero keys, the step warns and leaves the file unchanged (to revoke all GitHub keys, remove the managed block by hand).
+
+Note the trust model and scope:
+
+- Every machine that runs the bootstrap will accept any authentication key on your GitHub account as of the last bootstrap run. A compromised GitHub account can therefore add login keys on the next run.
+- Like `allowed_signers`, the file only updates when the bootstrap or `./bs ssh-authorized-keys` runs, so re-run it after adding or revoking a key on GitHub.
+- `./bs ssh-signing` uploads this machine's key as a **signing** key only. It does not appear in other machines' `authorized_keys` unless you also add it to GitHub as an **authentication** key.
 
 ### Migrating an existing Linux install
 

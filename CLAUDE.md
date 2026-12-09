@@ -22,6 +22,9 @@ cd ~/.dotfiles && ./bs apt
 # Create this machine's SSH signing key and add it to GitHub (the bootstrap does this too)
 cd ~/.dotfiles && ./bs ssh-signing
 
+# Sync GitHub SSH authentication keys into ~/.ssh/authorized_keys (the bootstrap does this too)
+cd ~/.dotfiles && ./bs ssh-authorized-keys
+
 # Linux only: install Rex if missing (the bootstrap does this too)
 cd ~/.dotfiles && ./bs rex
 
@@ -109,6 +112,7 @@ alias
 - `Brewfile` - System tools, libraries, and apps via Homebrew, with `if OS.mac?` / `if OS.linux?` blocks. On Linux it intentionally avoids anything that would shadow distro tools or system services.
 - `packages/apt.txt` - Debian/Ubuntu packages (gnupg, openssh-client, bash-completion, bubblewrap, …)
 - `targets/ssh-signing.ts` - `./bs ssh-signing`; sets up SSH commit signing. `dotfiles/.gitconfig` sets `gpg.format = ssh` and `user.signingkey = ~/.ssh/id_ed25519.pub`, so the tracked config is the same on every machine and each machine has its own key. The step creates `~/.ssh/id_ed25519` without a passphrase when it is missing (a key that exists is kept, with a warning when it has a passphrase), removes a GnuPG key ID from `user.signingkey` in `~/.gitconfig.local`, adds the public key to GitHub as a signing key named after the host, and writes `~/.ssh/allowed_signers` (named in `gpg.ssh.allowedSignersFile`) from the public GitHub signing keys plus this machine's key, with the GitHub login as the principal, so git can check signatures locally. The check reads the public `users/<login>/ssh_signing_keys` list, so it needs no extra scope; the upload needs `admin:ssh_signing_key`, and the step runs `gh auth refresh` for it only when stdin and stdout are a terminal. GitHub failures only warn. The bootstrap runs it after the gh-stack step, because `gh` comes from mise.
+- `targets/ssh-authorized-keys.ts` - `./bs ssh-authorized-keys`; syncs the logged-in GitHub account's public SSH authentication keys (`users/<login>/keys`, public endpoint, no extra scope) into a marker-delimited block in `~/.ssh/authorized_keys`. Validates every returned key line against an algorithm/base64 allowlist, writes atomically with mode 600 (skipping symlinks), preserves unmanaged lines, moves option-free duplicates of GitHub keys into the managed block (backing up the previous file to `~/.dotfiles_backup`), and keeps option-restricted local lines untouched outside the block without adding unrestricted duplicates. Warns and leaves the file unchanged on malformed markers, unexpected key lines, an empty GitHub key list, or `gh` failures. Runs right after `ssh-signing` in the bootstrap.
 - `dotfiles/.config/mise/config.toml` - Global developer tools via mise (Node, Go, Neovim, ripgrep, and more)
 - `macos.sh` - Configures macOS system preferences and Finder settings
 
