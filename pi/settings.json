@@ -3,17 +3,14 @@
   "defaultModel": "deepseek-v4-1-flash-1017",
   "defaultThinkingLevel": "high",
   "enabledModels": [
-    "*(concentrate|anthropic-mythos)/claude-@(fable|mythos)-5-2",
-    "concentrate/claude-opus-5-5",
-    "concentrate/deepseek-v4-1-flash-1017",
-    "concentrate/gemini-4-hydrogen",
-    "concentrate/gemini-4-neon",
-    "concentrate/glm-5.3",
-    "concentrate/glm-5.3-flash",
-    "*(openai-codex|concentrate)/gpt-6.2-astra",
-    "*(openai-codex|concentrate)/gpt-6.2-sol",
-    "concentrate/kimi-k3-1-pro",
-    "concentrate/minimax-m3-1-flash"
+    "@(concentrate|anthropic-mythos)/claude-@(fable|mythos)-*",
+    "concentrate/claude-opus-*",
+    "concentrate/deepseek-*-flash*",
+    "concentrate/gemini-*-@(hydrogen|neon)",
+    "concentrate/glm-*",
+    "concentrate/gpt-*-@(astra|sol)",
+    "concentrate/kimi-*-pro",
+    "concentrate/minimax-*-flash"
   ],
   "showHardwareCursor": true,
   "packages": ["npm:pi-advisor-flow", "npm:pi-antigravity-acp-provider"]
