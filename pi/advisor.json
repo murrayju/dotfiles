@@ -1,0 +1,9 @@
+{
+  "advisor": "concentrate/claude-opus-*",
+  "advisorEffort": "xhigh",
+  "advisorFallbackModel": "concentrate/claude-fable-*",
+  "advisorToolsEnabled": true,
+  "showUsageFooter": true,
+  "advisorOutcomeLogging": false,
+  "advisorCollapseResponses": true
+}
