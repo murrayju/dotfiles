@@ -6,6 +6,10 @@ import { isDeepStrictEqual } from 'util';
 import { fileURLToPath } from 'url';
 import { concentrateConfigDir, findConcentrate } from './concentrate.ts';
 import { withPiOnPath } from './pi.ts';
+import {
+  newestModelForSelection,
+  type CatalogModel,
+} from '../bin/pi-model-catalog.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +27,7 @@ const SETTINGS_SOURCE: string = path.join(
 const AGENT_DIR: string =
   process.env.PI_CODING_AGENT_DIR ?? path.join(HOME_DIR, '.pi', 'agent');
 const SETTINGS_FILE: string = path.join(AGENT_DIR, 'settings.json');
+const MODELS_FILE: string = path.join(AGENT_DIR, 'models.json');
 const CONCENTRATE_CONFIG_DIR: string = concentrateConfigDir();
 const RECEIPT_FILE: string = path.join(
   CONCENTRATE_CONFIG_DIR,
@@ -275,13 +280,69 @@ function syncConcentrateReceipt(managed: Record<string, unknown>): void {
 }
 
 /**
+ * Resolve a dynamic defaultModel selection to the newest matching Concentrate
+ * model. A missing catalog leaves the current default alone so a machine
+ * without a Concentrate setup can still apply the other preferences.
+ */
+function resolveManagedDefaultModel(
+  managed: Record<string, unknown>,
+): Record<string, unknown> {
+  const selection = managed.defaultModel;
+  if (
+    typeof selection !== 'string' ||
+    selection === '' ||
+    managed.defaultProvider !== 'concentrate'
+  ) {
+    return managed;
+  }
+  if (!fs.existsSync(MODELS_FILE)) {
+    console.warn(
+      `⚠️  No Concentrate catalog at ${MODELS_FILE}; defaultModel was left unchanged.`,
+    );
+    const { defaultModel: _unused, ...rest } = managed;
+    return rest;
+  }
+  const config = readJsonObject(MODELS_FILE, 'Concentrate catalog');
+  const providers = config.providers;
+  const concentrate =
+    providers && typeof providers === 'object' && !Array.isArray(providers)
+      ? (providers as Record<string, unknown>).concentrate
+      : undefined;
+  const models =
+    concentrate &&
+    typeof concentrate === 'object' &&
+    !Array.isArray(concentrate)
+      ? (concentrate as Record<string, unknown>).models
+      : undefined;
+  if (!Array.isArray(models)) {
+    console.warn(
+      `⚠️  No Concentrate models in ${MODELS_FILE}; defaultModel was left unchanged.`,
+    );
+    const { defaultModel: _unused, ...rest } = managed;
+    return rest;
+  }
+  const resolved = newestModelForSelection(models as CatalogModel[], selection);
+  if (!resolved) {
+    throw new Error(
+      `No Concentrate model matches defaultModel ${JSON.stringify(selection)} in ${MODELS_FILE}`,
+    );
+  }
+  if (resolved !== selection) {
+    console.log(`Resolved defaultModel ${selection} → ${resolved}`);
+  }
+  return { ...managed, defaultModel: resolved };
+}
+
+/**
  * Apply the tracked pi preferences to pi's settings file.
  *
  * Only the keys in pi/settings.json are written. Version stamps, the theme, and
  * anything else that pi keeps there are left as they are.
  */
 export default async function installPiSettings(): Promise<void> {
-  const managed = readJsonObject(SETTINGS_SOURCE, 'managed pi settings');
+  const managed = resolveManagedDefaultModel(
+    readJsonObject(SETTINGS_SOURCE, 'managed pi settings'),
+  );
 
   const defaultModel = managed.defaultModel;
   if (typeof defaultModel === 'string' && defaultModel !== '') {

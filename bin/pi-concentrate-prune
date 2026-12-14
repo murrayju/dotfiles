@@ -5,11 +5,17 @@
 // Add a line here when you want a new model family. A newer version of a line
 // replaces the old one on its own.
 //
-// `cn refresh` treats models.json as edited when it differs from the restore
-// record. After a prune, record the shorter model list there too.
+// The default model follows the newest release of its line too. The script
+// records that change in pi settings, cn's default model, and the restore
+// record, so the next `cn refresh` keeps it.
+//
+// `cn refresh` treats models.json and settings.json as edited when they differ
+// from the restore record. After a prune, record the shorter model list and
+// the new default model there too.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { modelLine, newestModelIdsByLine } from "./pi-model-catalog.mjs";
 
 const keptModelLines = [
   // Anthropic
@@ -52,16 +58,17 @@ const configHome = process.env.CN_CONFIG_HOME
   : process.env.XDG_CONFIG_HOME
     ? path.join(path.resolve(process.env.XDG_CONFIG_HOME.replace(/^~(?=$|\/)/, os.homedir())), "concentrate-cli")
     : path.join(os.homedir(), ".config", "concentrate-cli");
+const cnConfigFile = path.join(configHome, "config.json");
 const receiptFile = path.join(configHome, "tool-setups", "pi", "restore.json");
 const receiptLock = path.join(configHome, "tool-setups", "pi", ".lock");
 
-// The default model stays even when a newer release of its line exists.
-// Removing it would leave settings pointing at a model the catalog no longer has.
-// An enabled model does not get the same protection: the picker shows the newest.
 let defaultModelId = "";
 const enabledModelIds = new Set();
+let settings = null;
+let settingsText = "";
 if (fs.existsSync(settingsFile)) {
-  const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+  settingsText = fs.readFileSync(settingsFile, "utf8");
+  settings = JSON.parse(settingsText);
   if (settings.defaultProvider === "concentrate" && typeof settings.defaultModel === "string") {
     defaultModelId = settings.defaultModel;
   }
@@ -92,100 +99,72 @@ const keptEnabledModelIds = [...enabledModelIds].filter((id) => {
   if (!presentIds.has(id) || newestIds.has(id)) return false;
   return !newestModelIds.has(modelLine(id));
 });
+
+// A default model on a chosen line follows that line's newest release. A
+// default on another line stays if the catalog has it.
+let resolvedDefaultModelId = defaultModelId;
+if (defaultModelId !== "" && newestModelIds.has(modelLine(defaultModelId))) {
+  resolvedDefaultModelId = newestModelIds.get(modelLine(defaultModelId));
+}
+const defaultModelChanged = resolvedDefaultModelId !== defaultModelId;
 const wantedModelIds = new Set([
   ...newestIds,
   ...keptEnabledModelIds,
-  ...(presentIds.has(defaultModelId) ? [defaultModelId] : []),
+  ...(presentIds.has(resolvedDefaultModelId) ? [resolvedDefaultModelId] : []),
 ]);
 const keptModels = provider.models.filter((model) => wantedModelIds.has(model.id));
 const totalModelCount = provider.models.length;
-// Check the restore record before writing. A rejected edit must leave both files as they were.
-const receiptUpdate = planReceiptUpdate(keptModels);
-if (keptModels.length !== totalModelCount) {
+const modelsChanged = keptModels.length !== totalModelCount;
+
+let nextSettingsText = null;
+if (defaultModelChanged) {
+  const nextSettings = { ...settings, defaultModel: resolvedDefaultModelId };
+  nextSettingsText = `${JSON.stringify(nextSettings, null, 2)}${settingsText.endsWith("\n") ? "\n" : ""}`;
+}
+const configUpdate = planConcentrateConfigUpdate(resolvedDefaultModelId);
+const settingsUpdate =
+  settings !== null && defaultModelId !== ""
+    ? {
+        liveSettings: settings,
+        oldDefaultModelId: defaultModelId,
+        newDefaultModelId: resolvedDefaultModelId,
+        finalSettingsText: nextSettingsText ?? settingsText,
+      }
+    : null;
+
+// Check the restore record before writing. A rejected edit must leave every file as it was.
+const receiptUpdate = planReceiptUpdate(keptModels, settingsUpdate);
+if (nextSettingsText !== null) {
+  replacePrivateFile(settingsFile, nextSettingsText);
+  console.log(`Concentrate default model: ${defaultModelId} → ${resolvedDefaultModelId}`);
+}
+if (configUpdate?.text) {
+  replacePrivateFile(configUpdate.file, configUpdate.text);
+}
+if (modelsChanged) {
   provider.models = keptModels;
   replacePrivateFile(modelsFile, `${JSON.stringify(config, null, 2)}\n`);
   console.log(`Concentrate catalog: kept ${keptModels.length} of ${totalModelCount} models in ${modelsFile}`);
 }
 writeReceiptUpdate(receiptUpdate);
 
-// The line is the product name. Version numbers are not part of it, wherever
-// they sit: claude-fable-5-2, gpt-6.1-sol, and qwen3.8-max share their line
-// with older releases. A date stamp (1017, 0813) is a revision of that line.
-function modelLine(modelId) {
-  const words = [];
-  for (const part of modelId.split("-")) {
-    if (/^\d{4}$/.test(part) || /^\d{8}$/.test(part) || /^\d+(?:\.\d+)+$/.test(part) || /^\d+$/.test(part)) continue;
-    // A number after a word of two letters or more is a version: qwen3.8, qwen4.
-    // A one-letter prefix stays in the name, so v4 and m3 do not.
-    const wordWithVersion = part.match(/^([a-z]{2,})(\d+(?:\.\d+)*)$/i);
-    words.push(wordWithVersion ? wordWithVersion[1] : part);
+function planConcentrateConfigUpdate(defaultModel) {
+  if (defaultModel === "" || !fs.existsSync(cnConfigFile)) return null;
+  const stats = fs.lstatSync(cnConfigFile);
+  if (!stats.isFile() || stats.isSymbolicLink()) {
+    throw new Error(`Refusing to change a non-regular file: ${cnConfigFile}`);
   }
-  return words.join("-");
-}
-
-function versionNumbers(modelId) {
-  const numbers = [];
-  const dates = [];
-  for (const part of modelId.split("-")) {
-    // A date stamp is a revision and sorts after the real version. Split the
-    // month from the day, so 0731 cannot outrank generation 1.
-    if (/^\d{4}$/.test(part)) {
-      dates.push([Number(part.slice(0, 2)), Number(part.slice(2)), "date"]);
-      continue;
-    }
-    if (/^\d{8}$/.test(part)) {
-      dates.push([Number(part.slice(0, 4)), Number(part.slice(4, 6)), Number(part.slice(6)), "date"]);
-      continue;
-    }
-    const dotted = part.match(/^\d+(?:\.\d+)+$/) ?? part.match(/^[a-z]{2,}(\d+(?:\.\d+)*)$/i);
-    const value = dotted ? (dotted[1] ?? dotted[0]) : /^\d+$/.test(part) ? part : "";
-    if (value) numbers.push(value.split(".").map(Number));
+  const cnConfig = JSON.parse(fs.readFileSync(cnConfigFile, "utf8"));
+  if (typeof cnConfig !== "object" || cnConfig === null || Array.isArray(cnConfig)) {
+    throw new Error(`cn config must be a JSON object: ${cnConfigFile}`);
   }
-  return [...numbers, ...dates];
-}
-
-function compareNumberLists(leftNumbers, rightNumbers) {
-  const count = Math.max(leftNumbers.length, rightNumbers.length);
-  for (let index = 0; index < count; index += 1) {
-    const leftPart = leftNumbers[index] ?? [];
-    const rightPart = rightNumbers[index] ?? [];
-    const partCount = Math.max(leftPart.length, rightPart.length);
-    for (let partIndex = 0; partIndex < partCount; partIndex += 1) {
-      const difference = (rightPart[partIndex] ?? -1) - (leftPart[partIndex] ?? -1);
-      if (difference !== 0) return difference;
-    }
-  }
-  return 0;
-}
-
-// Higher version first. Compare the version and the date stamp separately, so
-// a stamp (0731) cannot outrank a generation (v4-1). The release date breaks a tie.
-function compareModelVersion(left, right) {
-  const leftParts = versionNumbers(left.id);
-  const rightParts = versionNumbers(right.id);
-  const isDate = (part) => part.at(-1) === "date";
-  const versionDifference = compareNumberLists(
-    leftParts.filter((part) => !isDate(part)),
-    rightParts.filter((part) => !isDate(part)),
-  );
-  if (versionDifference !== 0) return versionDifference;
-  const dateDifference = compareNumberLists(
-    leftParts.filter(isDate),
-    rightParts.filter(isDate),
-  );
-  if (dateDifference !== 0) return dateDifference;
-  return (right.release_date ?? 0) - (left.release_date ?? 0);
-}
-
-function newestModelIdsByLine(models, lines) {
-  const newestByLine = new Map();
-  for (const model of models) {
-    const line = modelLine(model.id);
-    if (!lines.includes(line)) continue;
-    const current = newestByLine.get(line);
-    if (!current || compareModelVersion(current, model) > 0) newestByLine.set(line, model);
-  }
-  return new Map([...newestByLine].map(([line, model]) => [line, model.id]));
+  const models =
+    typeof cnConfig.models === "object" && cnConfig.models !== null && !Array.isArray(cnConfig.models)
+      ? cnConfig.models
+      : {};
+  if (models.pi === defaultModel) return { file: cnConfigFile, text: null };
+  cnConfig.models = { ...models, pi: defaultModel };
+  return { file: cnConfigFile, text: `${JSON.stringify(cnConfig, null, 2)}\n` };
 }
 
 function replacePrivateFile(file, text) {
@@ -201,6 +180,15 @@ function replacePrivateFile(file, text) {
 
 function sameJson(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function getPathValue(object, key) {
+  let value = object;
+  for (const part of key) {
+    if (typeof value !== "object" || value === null || !Object.hasOwn(value, part)) return undefined;
+    value = value[part];
+  }
+  return value;
 }
 
 // True when every live model is the same object, in the same order, as one
@@ -223,7 +211,7 @@ function providerMatchesExceptModels(liveProvider, recordedProvider) {
   return sameJson(liveRest, recordedRest) && isPrunedSubsequence(liveModels, recordedModels);
 }
 
-function planReceiptUpdate(liveModels) {
+function planReceiptUpdate(liveModels, settingsUpdate) {
   if (!fs.existsSync(receiptFile)) return null;
   if (fs.existsSync(receiptLock)) {
     throw new Error(`cn is configuring Pi (${receiptLock}). Wait for it to finish, then run the command again.`);
@@ -241,31 +229,85 @@ function planReceiptUpdate(liveModels) {
   if (receipt.version !== 1 || receipt.active !== true || !Array.isArray(receipt.files)) {
     throw new Error(`The Pi restore record is not an active cn setup: ${receiptFile}`);
   }
+  let changed = false;
 
-  const snapshot = receipt.files.find((item) => item.file === modelsFile);
-  if (!snapshot) return null;
-  const change = snapshot.changes?.find((entry) => sameJson(entry.key, ["providers", "concentrate"]));
-  if (snapshot.format !== "json" || snapshot.changes?.length !== 1 || !change || !Array.isArray(change.value?.models)) {
-    throw new Error(`The Pi restore record does not track only the concentrate provider: ${receiptFile}`);
+  const modelsSnapshot = receipt.files.find((item) => item.file === modelsFile);
+  if (modelsSnapshot) {
+    const change = modelsSnapshot.changes?.find((entry) => sameJson(entry.key, ["providers", "concentrate"]));
+    if (
+      modelsSnapshot.format !== "json" ||
+      modelsSnapshot.changes?.length !== 1 ||
+      !change ||
+      !Array.isArray(change.value?.models)
+    ) {
+      throw new Error(`The Pi restore record does not track only the concentrate provider: ${receiptFile}`);
+    }
+
+    const written = JSON.parse(modelsSnapshot.written);
+    const writtenProvider = written?.providers?.concentrate;
+    if (!writtenProvider || !sameJson(change.value, writtenProvider)) {
+      throw new Error(`The Pi restore record disagrees with itself: ${receiptFile}`);
+    }
+    if (!sameJson(writtenProvider.models, liveModels)) {
+      if (!providerMatchesExceptModels(provider, writtenProvider)) {
+        throw new Error(
+          `models.json differs from the cn restore record by more than a pruned model list. ` +
+            `Run cn reset pi, then cn configure pi, before pruning again.`,
+        );
+      }
+      writtenProvider.models = liveModels;
+      change.value.models = liveModels;
+      modelsSnapshot.written = `${JSON.stringify(written, null, 2)}\n`;
+      changed = true;
+    }
   }
 
-  const written = JSON.parse(snapshot.written);
-  const writtenProvider = written?.providers?.concentrate;
-  if (!writtenProvider || !sameJson(change.value, writtenProvider)) {
-    throw new Error(`The Pi restore record disagrees with itself: ${receiptFile}`);
-  }
-  if (sameJson(writtenProvider.models, liveModels)) return null;
-  if (!providerMatchesExceptModels(provider, writtenProvider)) {
-    throw new Error(
-      `models.json differs from the cn restore record by more than a pruned model list. ` +
-        `Run cn reset pi, then cn configure pi, before pruning again.`,
-    );
+  if (settingsUpdate) {
+    const settingsSnapshot = receipt.files.find((item) => item.file === settingsFile);
+    if (settingsSnapshot) {
+      if (settingsSnapshot.format !== "json" || !Array.isArray(settingsSnapshot.changes)) {
+        throw new Error(`The Pi restore record does not track settings.json: ${receiptFile}`);
+      }
+      const writtenSettings = JSON.parse(settingsSnapshot.written);
+      for (const entry of settingsSnapshot.changes) {
+        if (!Array.isArray(entry.key) || entry.key.length === 0) {
+          throw new Error(`The Pi restore record has an invalid setting path: ${receiptFile}`);
+        }
+        if (sameJson(entry.key, ["defaultModel"])) continue;
+        const liveValue = getPathValue(settingsUpdate.liveSettings, entry.key);
+        const writtenValue = getPathValue(writtenSettings, entry.key);
+        if (!sameJson(liveValue, writtenValue)) {
+          throw new Error(
+            `settings.json differs from the cn restore record at ${entry.key.join(".")}. ` +
+              `Run cn reset pi, then cn configure pi, before pruning again.`,
+          );
+        }
+      }
+      const defaultChange = settingsSnapshot.changes.find((entry) => sameJson(entry.key, ["defaultModel"]));
+      const newDefaultModelId = settingsUpdate.newDefaultModelId;
+      if (!defaultChange) {
+        if (settingsUpdate.oldDefaultModelId !== newDefaultModelId) {
+          throw new Error(`The Pi restore record does not track defaultModel in ${settingsFile}: ${receiptFile}`);
+        }
+      } else {
+        if (defaultChange.value !== writtenSettings.defaultModel) {
+          throw new Error(`The Pi restore record disagrees with itself: ${receiptFile}`);
+        }
+        if (
+          defaultChange.value !== newDefaultModelId ||
+          writtenSettings.defaultModel !== newDefaultModelId
+        ) {
+          defaultChange.value = newDefaultModelId;
+          settingsSnapshot.written = settingsUpdate.finalSettingsText;
+          changed = true;
+        }
+      }
+    } else if (settingsUpdate.oldDefaultModelId !== settingsUpdate.newDefaultModelId) {
+      throw new Error(`The Pi restore record does not track ${settingsFile}: ${receiptFile}`);
+    }
   }
 
-  writtenProvider.models = liveModels;
-  change.value.models = liveModels;
-  snapshot.written = `${JSON.stringify(written, null, 2)}\n`;
-  return `${JSON.stringify(receipt, null, 2)}\n`;
+  return changed ? `${JSON.stringify(receipt, null, 2)}\n` : null;
 }
 
 function writeReceiptUpdate(text) {
@@ -273,5 +315,5 @@ function writeReceiptUpdate(text) {
   // A crash after the catalog write leaves the short catalog and the old record.
   // Run the command again to finish.
   replacePrivateFile(receiptFile, text);
-  console.log(`Recorded the pruned catalog in ${receiptFile}`);
+  console.log(`Recorded the Pi catalog and default model changes in ${receiptFile}`);
 }

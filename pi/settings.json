@@ -1,6 +1,6 @@
 {
   "defaultProvider": "concentrate",
-  "defaultModel": "deepseek-v4-1-flash-1017",
+  "defaultModel": "deepseek-*-flash*",
   "defaultThinkingLevel": "high",
   "enabledModels": [
     "@(concentrate|anthropic-mythos)/claude-@(fable|mythos)-*",
