@@ -1,0 +1,55 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["chrome-devtools-mcp@latest"]
+    },
+    "circleci": {
+      "command": "npx",
+      "args": ["-y", "@circleci/mcp-server-circleci@latest"],
+      "env": {
+        "CIRCLECI_TOKEN": "${CIRCLECI_TOKEN}",
+        "CIRCLECI_BASE_URL": "https://circleci.com",
+        "MAX_MCP_OUTPUT_LENGTH": "50000"
+      }
+    },
+    "figma": {
+      "url": "https://mcp.figma.com/mcp",
+      "oauth": {
+        "clientId": "ItQsewuSE75YcnFsy0GqGf",
+        "clientSecret": "!jq -r .client_secret $HOME/.config/mcp/figma-oauth-client.json",
+        "callbackPort": 8765
+      }
+    },
+    "datadog": {
+      "url": "https://mcp.us5.datadoghq.com/api/unstable/mcp-server/mcp"
+    },
+    "linear": {
+      "url": "https://mcp.linear.app/mcp"
+    },
+    "logfire": {
+      "url": "https://logfire-us.pydantic.dev/mcp"
+    },
+    "sentry": {
+      "url": "https://mcp.sentry.dev/mcp"
+    },
+    "tigerlabs": {
+      "url": "https://tigerlabs.mcp.tigerdata.com/mcp"
+    },
+    "pg-aiguide": {
+      "url": "https://mcp.tigerdata.com/docs"
+    },
+    "duckduckgo": {
+      "command": "uvx",
+      "args": [
+        "--with",
+        "duckduckgo-mcp-server[browser]",
+        "duckduckgo-mcp-server",
+        "--fetch-backend",
+        "auto"
+      ],
+      "description": "Web search via DuckDuckGo and fetch/parse web page content"
+    }
+  }
+}

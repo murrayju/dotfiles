@@ -19,6 +19,7 @@ import installPiAdvisor from './pi-advisor.ts';
 import installPiExtensions from './pi-extensions.ts';
 import installConcentratePrune from './concentrate-prune.ts';
 import configurePiMythos from './pi-mythos.ts';
+import installPiMcp from './pi-mcp.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -345,6 +346,9 @@ export default async function main() {
 
   console.log('\n🧠 Adding the Anthropic Mythos model...');
   await configurePiMythos();
+
+  console.log('\n🔌 Applying pi MCP servers...');
+  await installPiMcp();
 
   console.log('\n📦 Installing pi extensions...');
   await installPiExtensions();

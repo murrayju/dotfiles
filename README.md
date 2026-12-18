@@ -43,6 +43,7 @@ The new bootstrap system will:
 - Install the pi packages `pi/settings.json` declares, such as [pi-advisor-flow](https://www.npmjs.com/package/pi-advisor-flow) (`./bs pi-extensions`)
 - Install the Pi catalog pruner and refresh the Concentrate model list
 - Add the `claude-mythos-5-2` model through its own Anthropic provider, with the key from `$MYTHOS_API_KEY`
+- Apply the tracked pi MCP servers (`chrome-devtools`, `circleci`, `figma`, `datadog`, `linear`, `logfire`, `sentry`, `tigerlabs`, `pg-aiguide`, and `duckduckgo`)
 - Set up the modern Neovim configuration
 
 On Linux the bootstrap does **not** install distro packages. Do that once, separately (it needs sudo):
@@ -68,6 +69,12 @@ That file is merged into `~/.pi/agent/settings.json` rather than symlinked, beca
 `cn` owns the same two default-model keys and refuses to refresh a tool whose settings differ from what it wrote. So the step also sets cn's default Pi model (`cn model pi <id>`) and records the value in cn's restore record, which keeps `cn refresh` working after a bootstrap.
 
 Once the settings are in place, the bootstrap runs `pi update --extensions`, which is pi's own reconcile pass. It installs a declared package that is missing from `~/.pi/agent/npm` and updates the ones that are already there, so adding a source to `packages` is enough to have it installed on the next bootstrap. It reconciles pi's whole package list, so a package installed by hand is updated too. It runs at the end of the bootstrap, after the Concentrate steps that write pi's settings and model catalog, because pi only installs what its settings file declares at the time it looks. A pinned source such as `npm:foo@1.2.3` is not part of that pass; pi installs it on its next start. Run the step on its own with `./bs pi-extensions`, then start pi (or run `/reload` inside it) to load a newly installed extension.
+
+### pi MCP servers
+
+`pi/mcp.json` holds the pi MCP servers the bootstrap manages. That file is merged into `~/.pi/agent/mcp.json` rather than symlinked, because each machine also keeps local servers there. Only the tracked servers are written, and a tracked server replaces the entry with the same name as a whole; servers added with `pi mcp add` stay as they are. Removing a server from `pi/mcp.json` does not remove it from `~/.pi/agent/mcp.json`. Run the step on its own with `./bs pi-mcp`.
+
+Some entries need files or tools that the dotfiles do not carry. The `figma` entry reads its client secret with `jq` from `$HOME/.config/mcp/figma-oauth-client.json`. The `circleci` entry reads `CIRCLECI_TOKEN` from the environment. `npx` and `uvx` come from Node.js and uv in mise.
 
 ### Pi subagents in Herdr
 
@@ -146,6 +153,7 @@ The bootstrap uses three package managers:
 - **pi preferences** (`pi/settings.json`, `targets/pi-settings.ts`, `./bs pi-settings`): merged into `~/.pi/agent/settings.json` on every bootstrap. Only the managed keys are written, so pi's changelog stamps and any setting changed inside pi stay as they are. The managed `defaultModel` pattern is resolved to the newest matching Concentrate model.
 - **pi extensions** (`targets/pi-extensions.ts`, `./bs pi-extensions`): runs `pi update --extensions` after the preferences are merged, so a package listed in `pi/settings.json` is installed during the bootstrap instead of on the next pi start. It reconciles pi's whole package list, hand-installed packages included. Pinned sources are left to pi itself. A missing pi, an offline machine, or a failing npm only warns, and pi retries on its next start.
 - **Anthropic Mythos model** (`targets/pi-mythos.ts`, `./bs pi-mythos`): adds `claude-mythos-5-2` to `~/.pi/agent/models.json` as its own `anthropic-mythos` provider. The provider uses the Anthropic API and the `$MYTHOS_API_KEY` key. A separate provider keeps the key away from the built-in `anthropic` models. Set the key in the environment, for example in the untracked `~/.extra`. The step runs after the Concentrate refresh because that refresh rewrites the catalog.
+- **pi MCP servers** (`pi/mcp.json`, `targets/pi-mcp.ts`, `./bs pi-mcp`): merged into `~/.pi/agent/mcp.json` on every bootstrap. Only the tracked servers are written, so local servers and anything changed for a local server stay as they are. The tracked set leaves out the Tiger CLI server, which needs the Tiger CLI on the machine.
 - **agent skills** (`targets/skills.ts`, `./bs skills`): clones <https://github.com/murrayju/skills> into `~/.agents/skills`, the directory pi discovers skills in, and fast-forwards it to latest `main` on every bootstrap. Updating is best-effort: an offline machine, local commits, a diverged history, or a branch other than `main` only warns, so the rest of the bootstrap still runs. Skills that other tools install in that directory are left alone, so a directory those tools create before the first bootstrap is not replaced; the step warns about it instead.
 
 Separately from those, the bootstrap's own tooling (`build-strap`, `fs-extra`, `typescript`, `prettier`) is installed by **bun** into `node_modules` from `package.json` and `bun.lock`. Bun itself is not a prerequisite: `./bun` is a [bun-strap](https://github.com/murrayju/bun-strap) copy that downloads the pinned version into `download/bun/`. The shell config adds a `bun` function that prefers a project-local `./bun` and otherwise falls back to the globally installed one.
