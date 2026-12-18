@@ -13,5 +13,5 @@
     "concentrate/minimax-*-flash"
   ],
   "showHardwareCursor": true,
-  "packages": ["npm:pi-advisor-flow", "npm:pi-antigravity-acp-provider"]
+  "packages": ["npm:pi-advisor-flow"]
 }
