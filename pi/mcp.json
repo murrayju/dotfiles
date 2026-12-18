@@ -23,7 +23,7 @@
       }
     },
     "datadog": {
-      "url": "https://mcp.us5.datadoghq.com/api/unstable/mcp-server/mcp"
+      "url": "https://mcp.us5.datadoghq.com/v1/mcp"
     },
     "linear": {
       "url": "https://mcp.linear.app/mcp"
